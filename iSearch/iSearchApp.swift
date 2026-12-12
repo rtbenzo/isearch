@@ -62,23 +62,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 enum DiskAccess {
+    /// Opens System Settings on Privacy & Security → Full Disk Access.
     static func open() {
-        let source = """
-        tell application "System Settings"
-            activate
-            delay 0.4
-            set current pane to pane id "com.apple.settings.PrivacySecurity.extension"
-            delay 0.4
-            reveal anchor "Privacy_AllFiles" of pane id "com.apple.settings.PrivacySecurity.extension"
-        end tell
-        """
-        var error: NSDictionary?
-        if let script = NSAppleScript(source: source) {
-            script.executeAndReturnError(&error)
-            if error == nil { return }
-        }
-        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles") {
-            NSWorkspace.shared.open(url)
-        }
+        let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles")!
+        NSWorkspace.shared.open(url)
     }
 }

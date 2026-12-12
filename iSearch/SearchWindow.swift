@@ -128,6 +128,7 @@ final class SearchViewController: NSViewController, NSTableViewDataSource, NSTab
 
         searchButton.bezelStyle = .rounded
         searchButton.keyEquivalent = "\r"
+        searchButton.keyEquivalentModifierMask = [.command]
         searchButton.target = self
         searchButton.action = #selector(runSearch)
         searchButton.controlSize = .large
@@ -142,7 +143,7 @@ final class SearchViewController: NSViewController, NSTableViewDataSource, NSTab
 
         form.addArrangedSubview(heading("Find messages"))
         form.addArrangedSubview(section("Keywords"))
-        form.addArrangedSubview(note("One keyword or phrase per line."))
+        form.addArrangedSubview(note("One keyword or phrase per line. Each match is its own result."))
         form.addArrangedSubview(keywordBox)
         form.addArrangedSubview(matchMode)
         form.addArrangedSubview(section("When"))
@@ -176,7 +177,7 @@ final class SearchViewController: NSViewController, NSTableViewDataSource, NSTab
     }
 
     private func makeTable() -> NSScrollView {
-        for spec in [("date", "Date", 168.0), ("contact", "Contact", 150.0), ("direction", "Direction", 88.0), ("service", "Service", 88.0), ("message", "Message", 280.0)] {
+        for spec in [("date", "Date", 150.0), ("contact", "Contact", 140.0), ("direction", "Direction", 84.0), ("service", "Service", 80.0), ("keyword", "Keyword", 110.0), ("message", "Match", 280.0)] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(spec.0))
             column.title = spec.1
             column.width = spec.2
@@ -386,9 +387,10 @@ final class SearchViewController: NSViewController, NSTableViewDataSource, NSTab
             } else {
                 table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
                 show(found[0])
-                status.stringValue = found.count == 500
-                    ? "500 newest matches. Add a keyword or shorten the dates."
-                    : "\(found.count) message\(found.count == 1 ? "" : "s")."
+                let capped = found.count >= 500 && words.isEmpty
+                status.stringValue = capped
+                    ? "500 newest messages. Add a keyword or shorten the dates."
+                    : "\(found.count) match\(found.count == 1 ? "" : "es")."
             }
         case .failure(let error):
             hits = []
@@ -402,8 +404,9 @@ final class SearchViewController: NSViewController, NSTableViewDataSource, NSTab
         let who = hit.contact.isEmpty ? "Unknown" : hit.contact
         let way = hit.fromMe ? "Sent" : "Received"
         let extra = hit.attachment ? "\nAttachment" : ""
+        let matched = hit.keyword.isEmpty ? "" : "\nKeyword  \(hit.keyword)\n\(hit.line)\n"
         let body = hit.body.isEmpty ? "No text." : hit.body
-        setDetail("\(who)\n\(hit.sent)  ·  \(way)  ·  \(hit.service)\(extra)\n\n\(body)")
+        setDetail("\(who)\n\(hit.sent)  ·  \(way)  ·  \(hit.service)\(extra)\n\(matched)\n\(body)")
     }
 
     private func setDetail(_ text: String) {
@@ -414,7 +417,9 @@ final class SearchViewController: NSViewController, NSTableViewDataSource, NSTab
         let row = table.selectedRow
         guard hits.indices.contains(row) else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(hits[row].body, forType: .string)
+        let hit = hits[row]
+        let copied = hit.line.isEmpty ? hit.body : hit.line
+        NSPasteboard.general.setString(copied, forType: .string)
         status.stringValue = "Copied."
     }
 
@@ -444,8 +449,13 @@ final class SearchViewController: NSViewController, NSTableViewDataSource, NSTab
             text = hit.service.isEmpty ? "—" : hit.service
             font = .monospacedSystemFont(ofSize: 11, weight: .regular)
             color = .secondaryLabelColor
+        case "keyword":
+            text = hit.keyword.isEmpty ? "—" : hit.keyword
+            font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+            color = cyan
         default:
-            text = hit.body.isEmpty ? (hit.attachment ? "Attachment" : "") : hit.body.replacingOccurrences(of: "\n", with: " ")
+            let match = hit.line.isEmpty ? hit.body : hit.line
+            text = match.isEmpty ? (hit.attachment ? "Attachment" : "") : match
             font = .systemFont(ofSize: 13)
             color = .labelColor
         }

@@ -4,6 +4,8 @@ struct MessageHit: Identifiable, Hashable {
     var id: Int
     var sent: String
     var contact: String
+    var keyword: String
+    var line: String
     var body: String
     var fromMe: Bool
     var service: String
@@ -45,17 +47,78 @@ enum MessagesQuery {
         let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         let rows = try JSONDecoder().decode([Row].self, from: Data(trimmed.utf8))
-        return rows.enumerated().map { index, row in
+        let messages = rows.map { row in
             MessageHit(
-                id: index,
+                id: 0,
                 sent: display(row.sent),
                 contact: row.contact,
+                keyword: "",
+                line: "",
                 body: row.body,
                 fromMe: row.mine != 0,
                 service: row.service,
                 attachment: row.attachment != 0
             )
         }
+        return expand(messages, keywords: criteria.keywords)
+    }
+
+    /// One result row for each time a keyword occurs. A message that contains three keywords becomes three lines.
+    private static func expand(_ messages: [MessageHit], keywords: [String]) -> [MessageHit] {
+        let words = keywords.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        var hits: [MessageHit] = []
+        for message in messages {
+            let matches = occurrences(in: message.body, words: words)
+            if matches.isEmpty {
+                var row = message
+                row.line = firstLine(message.body)
+                hits.append(row)
+                continue
+            }
+            for match in matches {
+                var row = message
+                row.keyword = match.keyword
+                row.line = match.line
+                hits.append(row)
+            }
+        }
+        for index in hits.indices {
+            hits[index].id = index
+        }
+        return hits
+    }
+
+    private static func occurrences(in body: String, words: [String]) -> [(keyword: String, line: String)] {
+        guard !words.isEmpty else { return [] }
+        var found: [(keyword: String, line: String)] = []
+        for word in words {
+            var search = body.startIndex
+            while search < body.endIndex,
+                  let range = body.range(of: word, options: [.caseInsensitive, .diacriticInsensitive], range: search..<body.endIndex) {
+                found.append((word, line(of: body, around: range)))
+                search = range.upperBound
+            }
+        }
+        return found
+    }
+
+    private static func line(of body: String, around range: Range<String.Index>) -> String {
+        let lineStart = body[..<range.lowerBound].lastIndex(where: \.isNewline).map { body.index(after: $0) } ?? body.startIndex
+        let lineEnd = body[range.upperBound...].firstIndex(where: \.isNewline) ?? body.endIndex
+        let raw = body[lineStart..<lineEnd]
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard trimmed.count > 180 else { return trimmed }
+        let windowStart = body.index(range.lowerBound, offsetBy: -70, limitedBy: lineStart) ?? lineStart
+        let windowEnd = body.index(range.upperBound, offsetBy: 70, limitedBy: lineEnd) ?? lineEnd
+        var snippet = String(body[windowStart..<windowEnd]).trimmingCharacters(in: .whitespaces)
+        if windowStart > lineStart { snippet = "…" + snippet }
+        if windowEnd < lineEnd { snippet += "…" }
+        return snippet
+    }
+
+    private static func firstLine(_ body: String) -> String {
+        let line = body.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline).first.map(String.init) ?? body
+        return line.trimmingCharacters(in: .whitespaces)
     }
 
     private struct Row: Decodable {
